@@ -11,6 +11,9 @@ pipeline {
     environment {
         BACKEND_IMAGE = 'groups02/digital-queue-backend'
         FRONTEND_IMAGE = 'groups02/digital-queue-frontend'
+
+        COMPOSE_PROJECT_NAME = 'digital-queue-management-system'
+        DEPLOY_ENV_FILE = '/home/user/digital-queue-management-system/.env'
     }
 
     stages {
@@ -71,6 +74,8 @@ pipeline {
                     )
                 ]) {
                     sh '''
+                        set -eu
+
                         echo "$DOCKERHUB_TOKEN" | docker login \
                           -u "$DOCKERHUB_USER" \
                           --password-stdin
@@ -86,15 +91,65 @@ pipeline {
                 }
             }
         }
+
+        stage('Deploy to Server') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+
+                        echo "Starting deployment of build $BUILD_NUMBER"
+
+                        # Check deployment environment file
+                        test -r "$DEPLOY_ENV_FILE"
+
+                        # Use this Jenkins build number as image version
+                        export IMAGE_TAG="$BUILD_NUMBER"
+
+                        # Login to Docker Hub
+                        echo "$DOCKERHUB_TOKEN" | docker login \
+                          -u "$DOCKERHUB_USER" \
+                          --password-stdin
+
+                        # Logout even if deployment fails
+                        trap 'docker logout >/dev/null 2>&1 || true' EXIT
+
+                        # Use the existing production Compose project
+                        COMPOSE="docker compose --project-name $COMPOSE_PROJECT_NAME --env-file $DEPLOY_ENV_FILE -f $WORKSPACE/compose.prod.yaml"
+
+                        # Validate deployment configuration
+                        $COMPOSE config --quiet
+
+                        # Pull only backend and frontend images
+                        $COMPOSE pull backend frontend
+
+                        # Update only backend and frontend.
+                        # Do not recreate or restart MySQL.
+                        $COMPOSE up -d --no-deps backend frontend
+
+                        # Display deployment status
+                        $COMPOSE ps backend frontend
+
+                        echo "Deployment of build $BUILD_NUMBER completed!"
+                    '''
+                }
+            }
+        }
     }
 
     post {
         success {
-            echo 'QueueLess CI completed. Both Docker images pushed successfully!'
+            echo 'QueueLess CI/CD completed successfully! Application deployed.'
         }
 
         failure {
-            echo 'QueueLess pipeline failed. Check the stage logs.'
+            echo 'QueueLess CI/CD failed. Check the stage logs.'
         }
 
         always {

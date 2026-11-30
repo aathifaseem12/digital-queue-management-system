@@ -8,6 +8,11 @@ pipeline {
         disableConcurrentBuilds()
     }
 
+    environment {
+        BACKEND_IMAGE = 'groups02/digital-queue-backend'
+        FRONTEND_IMAGE = 'groups02/digital-queue-frontend'
+    }
+
     stages {
 
         stage('Checkout') {
@@ -40,24 +45,60 @@ pipeline {
             }
         }
 
-        stage('Build Backend Docker Image') {
+        stage('Build Docker Images') {
             steps {
                 sh '''
                     docker build \
-                      -t queueless-backend:latest \
+                      -t $BACKEND_IMAGE:$BUILD_NUMBER \
+                      -t $BACKEND_IMAGE:latest \
                       ./backend
+
+                    docker build \
+                      -t $FRONTEND_IMAGE:$BUILD_NUMBER \
+                      -t $FRONTEND_IMAGE:latest \
+                      ./frontend
                 '''
+            }
+        }
+
+        stage('Push Images to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        echo "$DOCKERHUB_TOKEN" | docker login \
+                          -u "$DOCKERHUB_USER" \
+                          --password-stdin
+
+                        docker push $BACKEND_IMAGE:$BUILD_NUMBER
+                        docker push $BACKEND_IMAGE:latest
+
+                        docker push $FRONTEND_IMAGE:$BUILD_NUMBER
+                        docker push $FRONTEND_IMAGE:latest
+
+                        docker logout
+                    '''
+                }
             }
         }
     }
 
     post {
         success {
-            echo 'QueueLess CI pipeline completed successfully!'
+            echo 'QueueLess CI completed. Both Docker images pushed successfully!'
         }
 
         failure {
-            echo 'QueueLess CI pipeline failed. Check the stage logs.'
+            echo 'QueueLess pipeline failed. Check the stage logs.'
+        }
+
+        always {
+            sh 'docker logout || true'
         }
     }
 }

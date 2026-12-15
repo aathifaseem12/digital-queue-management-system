@@ -1,0 +1,76 @@
+---
+- name: Start Azure VM and deploy QueueLess
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    resource_group: QueueLess-RG
+    vm_name: queueless-vm
+
+  tasks:
+
+    - name: Check Azure CLI login
+      ansible.builtin.command:
+        cmd: az account show
+      changed_when: false
+
+    - name: Start the Azure VM
+      ansible.builtin.command:
+        cmd: az vm start --resource-group {{ resource_group }} --name {{ vm_name }}
+      register: vm_start
+      changed_when: true
+
+    - name: Wait until Azure VM is running
+      ansible.builtin.command:
+        cmd: >
+          az vm get-instance-view
+          --resource-group {{ resource_group }}
+          --name {{ vm_name }}
+          --query "instanceView.statuses[?code=='PowerState/running'] | length(@)"
+          -o tsv
+      register: vm_status
+      changed_when: false
+      retries: 30
+      delay: 10
+      until: vm_status.stdout | trim == "1"
+
+    - name: Get the current Azure VM public IP
+      ansible.builtin.command:
+        cmd: >
+          az vm show -d
+          --resource-group {{ resource_group }}
+          --name {{ vm_name }}
+          --query publicIps
+          -o tsv
+      register: vm_public_ip
+      changed_when: false
+      retries: 10
+      delay: 10
+      until: vm_public_ip.stdout | trim | length > 0
+
+    - name: Display Azure VM public IP
+      ansible.builtin.debug:
+        msg: "QueueLess Azure VM is running at {{ vm_public_ip.stdout | trim }}"
+
+    - name: Deploy QueueLess application using existing deploy.yml
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - -i
+          - inventory.ini
+          - deploy.yml
+          - -e
+          - "ansible_host={{ vm_public_ip.stdout | trim }}"
+      args:
+        chdir: "{{ playbook_dir }}"
+      register: deployment
+      changed_when: "'changed=' in deployment.stdout"
+
+    - name: Display deployment result
+      ansible.builtin.debug:
+        var: deployment.stdout_lines
+
+    - name: Confirm QueueLess deployment completed
+      ansible.builtin.debug:
+        msg: "Azure VM started and QueueLess application deployment completed successfully."

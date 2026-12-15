@@ -1,0 +1,29 @@
+---
+- name: Configure QueueLess Azure VM
+  hosts: azure
+  become: yes
+
+  tasks:
+
+    - name: Update Ubuntu package list
+      ansible.builtin.apt:
+        update_cache: yes
+
+    - name: Install Docker and Docker Compose
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose-v2
+        state: present
+
+    - name: Start and enable Docker service
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Add azureuser to Docker group
+      ansible.builtin.user:
+        name: azureuser
+        groups: docker
+        append: yes

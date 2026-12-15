@@ -1,0 +1,90 @@
+---
+- name: Deploy QueueLess Application on Azure
+  hosts: azure
+  become: yes
+
+  vars:
+    app_directory: /home/azureuser
+    compose_project: azureuser
+
+  tasks:
+
+    - name: Check that the existing environment file exists
+      ansible.builtin.stat:
+        path: "{{ app_directory }}/.env"
+      register: env_file
+
+    - name: Stop if environment file is missing
+      ansible.builtin.assert:
+        that:
+          - env_file.stat.exists
+        fail_msg: "The existing Azure .env file is missing. Deployment stopped."
+
+    - name: Copy production Compose configuration to Azure
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../compose.prod.yaml"
+        dest: "{{ app_directory }}/compose.prod.yaml"
+        owner: azureuser
+        group: azureuser
+        mode: '0644'
+
+    - name: Validate Docker Compose configuration
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - --project-name
+          - "{{ compose_project }}"
+          - --env-file
+          - "{{ app_directory }}/.env"
+          - -f
+          - "{{ app_directory }}/compose.prod.yaml"
+          - config
+          - --quiet
+      changed_when: false
+
+    - name: Pull application images
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - --project-name
+          - "{{ compose_project }}"
+          - --env-file
+          - "{{ app_directory }}/.env"
+          - -f
+          - "{{ app_directory }}/compose.prod.yaml"
+          - pull
+
+    - name: Start or update QueueLess containers
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - --project-name
+          - "{{ compose_project }}"
+          - --env-file
+          - "{{ app_directory }}/.env"
+          - -f
+          - "{{ app_directory }}/compose.prod.yaml"
+          - up
+          - -d
+
+    - name: Check running containers
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - --project-name
+          - "{{ compose_project }}"
+          - --env-file
+          - "{{ app_directory }}/.env"
+          - -f
+          - "{{ app_directory }}/compose.prod.yaml"
+          - ps
+      register: container_status
+      changed_when: false
+
+    - name: Display container status
+      ansible.builtin.debug:
+        var: container_status.stdout_lines

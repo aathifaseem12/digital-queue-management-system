@@ -9,7 +9,7 @@ services:
       MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
     ports:
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -20,14 +20,14 @@ services:
       start_period: 20s
 
   backend:
-    image: groups02/digital-queue-backend:${IMAGE_TAG:-latest}
+    image: groups02/digital-queue-backend:13
     container_name: queueless-backend
     restart: unless-stopped
     environment:
       DB_URL: jdbc:mysql://mysql:3306/queueless
       DB_USERNAME: queueless
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
-      FRONTEND_ORIGIN: http://localhost:5173
+      FRONTEND_ORIGIN: http://172.128.34.99:5173
       COOKIE_SECURE: "false"
     ports:
       - "8080:8080"
@@ -36,7 +36,7 @@ services:
         condition: service_healthy
 
   frontend:
-    image: groups02/digital-queue-frontend:${IMAGE_TAG:-latest}
+    image: groups02/digital-queue-frontend:azure
     container_name: queueless-frontend
     restart: unless-stopped
     ports:
